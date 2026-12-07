@@ -1,0 +1,23 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Environment & Secrets
+.env
+.env.*
+*.pem
+*.key
+credentials.json
+token.json
+
+# Logs, Backups & Temp
+*.log
+*.bak
+*.tmp
+node_modules/
+brag-output/
+work/

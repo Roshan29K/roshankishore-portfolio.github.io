@@ -1,335 +1,344 @@
-// Work Experience Dynamic Role Lens + Relevance Sorting
-// All work = chronological (newest first); Role filters = ordered & highlighted by relevance
+(() => {
+  const stage = document.getElementById("stage");
+  const carriage = document.getElementById("carriage");
+  const rod = document.getElementById("rod");
+  const gripHead = document.getElementById("grip-head");
+  const units = Array.from(document.querySelectorAll(".container-unit"));
 
-const ROLE_LENSES = {
-  rz: {
-    all: {
-      summary: "Architected full-funnel B2B acquisition on £5,000/month ad spend across Meta, TikTok, and WhatsApp, alongside an n8n/Make automated content pipeline.",
-      figures: [
-        { val: "-85%", desc: "CPC in 2 months (£5K/mo spend)" },
-        { val: "+200%", desc: "B2B bookings in 45 days" },
-        { val: "3K+", desc: "AI search citations" }
-      ],
-      bullets: [
-        "Defined ICP segments and deployed automated nurturing across Meta, TikTok, ManyChat, and WhatsApp on £5,000/month ad spend; partnered with Innovator International on co-marketing campaigns.",
-        "Reduced CPC by 85% in 2 months with structured A/B testing and creative experimentation.",
-        "Increased qualified B2B lead bookings by 200% in 45 days using automated social and WhatsApp workflows.",
-        "Scraped Reddit for Voice of Customer insights to power an n8n/Make automated content pipeline, lifting organic clicks by 60.7% and growing AI search citations to 3K+."
-      ]
-    },
-    performance: {
-      summary: "Cut paid social CPC by 85% in 2 months on £5,000/month ad spend and lifted qualified B2B bookings by 200% in 45 days across Meta, TikTok, and WhatsApp.",
-      figures: [
-        { val: "-85%", desc: "CPC in 2 months (£5K/mo spend)" },
-        { val: "+200%", desc: "Qualified B2B bookings in 45d" },
-        { val: "+60.7%", desc: "Organic Search Console clicks" }
-      ],
-      bullets: [
-        "Reduced CPC by 85% in 2 months through structured creative A/B testing and ICP audience segmentation across Meta and TikTok (£5,000/month spend).",
-        "Increased qualified B2B lead bookings by 200% in 45 days via ManyChat and WhatsApp automated nurturing.",
-        "Built an n8n/Make VoC content pipeline from Reddit insights, lifting organic clicks by 60.7% (6% CTR, avg rank 9.3) and AI citations to 3K+."
-      ]
+  // Balanced 8-container pile coordinates (clears bottom edge & PICK A CONTAINER pill cleanly)
+  const DESKTOP_PILE = [
+    { x: 0.38, y: 0.65, rx: -14, ry: -20, rz: 4 },
+    { x: 0.14, y: 0.82, rx: -15, ry: 24, rz: 9 },
+    { x: 0.38, y: 0.83, rx: -12, ry: -18, rz: -6 },
+    { x: 0.62, y: 0.83, rx: -13, ry: 20, rz: 7 },
+    { x: 0.86, y: 0.82, rx: -15, ry: -24, rz: -9 },
+    { x: 0.62, y: 0.65, rx: -14, ry: 22, rz: -6 },
+    { x: 0.85, y: 0.66, rx: -14, ry: -24, rz: 9 },
+    { x: 0.15, y: 0.66, rx: -14, ry: 24, rz: -9 }
+  ];
+
+  // Balanced 8-container pile coordinates (phone: 2 + 3 + 3 rows)
+  const PHONE_PILE = [
+    { x: 0.32, y: 0.64, rx: -14, ry: -20, rz: 5 },
+    { x: 0.18, y: 0.91, rx: -16, ry: 24, rz: 12 },
+    { x: 0.50, y: 0.92, rx: -12, ry: -18, rz: -8 },
+    { x: 0.50, y: 0.79, rx: -14, ry: -18, rz: 6 },
+    { x: 0.82, y: 0.91, rx: -15, ry: -22, rz: 10 },
+    { x: 0.69, y: 0.64, rx: -14, ry: 22, rz: -6 },
+    { x: 0.82, y: 0.77, rx: -15, ry: -24, rz: 12 },
+    { x: 0.18, y: 0.78, rx: -15, ry: 24, rz: -10 }
+  ];
+
+  const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const wait = (ms) => new Promise((r) => setTimeout(r, reducedMotion() ? 10 : ms));
+
+  let heldIndex = null;
+  let busy = false;
+  let queuedIndex = null;
+
+  function getMetrics() {
+    const rect = stage.getBoundingClientRect();
+    const isPhone = window.innerWidth <= 700;
+    const isTablet = !isPhone && window.innerWidth <= 960;
+    const baseW = isPhone
+      ? Math.min(170, rect.width * 0.38)
+      : Math.max(190, Math.min(310, rect.width * 0.20));
+    const baseH = baseW * (isPhone ? 0.64 : 0.46);
+    const baseD = baseW * (isPhone ? 0.56 : 0.40);
+    const liftMult = isPhone ? 2.4 : (isTablet ? 2.35 : 1.95);
+
+    // Cap lifted width so it never overflows stage width
+    const maxLiftedW = rect.width - (isPhone ? 28 : 96);
+    const liftedW = Math.min(baseW * liftMult, maxLiftedW);
+    const liftedScale = liftedW / baseW;
+    const liftedH = baseH * liftedScale;
+    const liftedD = baseD * liftedScale;
+
+    const liftedX = rect.width * 0.5;
+    const liftedY = isPhone
+      ? Math.max(110 + liftedH * 0.5, rect.height * 0.28)
+      : Math.max(112 + liftedH * 0.5, rect.height * 0.29);
+
+    return { rect, isPhone, baseW, baseH, baseD, liftedW, liftedH, liftedD, liftedX, liftedY };
+  }
+
+  function pilePos(idx, m) {
+    const spec = (m.isPhone ? PHONE_PILE : DESKTOP_PILE)[idx];
+    return {
+      x: spec.x * m.rect.width,
+      y: spec.y * m.rect.height,
+      rx: spec.rx,
+      ry: spec.ry,
+      rz: spec.rz,
+      zIndex: Math.round(spec.y * 100)
+    };
+  }
+
+  function applyBoxVars(unit, { w, h, d, x, y, rx, ry, rz, dur = 0.85, zIndex }) {
+    unit.style.setProperty("--move-dur", `${reducedMotion() ? 0 : dur}s`);
+    unit.style.setProperty("--w", `${w}px`);
+    unit.style.setProperty("--h", `${h}px`);
+    unit.style.setProperty("--d", `${d}px`);
+    unit.style.setProperty("--x", `${x}px`);
+    unit.style.setProperty("--y", `${y}px`);
+    unit.style.setProperty("--rx", `${rx}deg`);
+    unit.style.setProperty("--ry", `${ry}deg`);
+    unit.style.setProperty("--rz", `${rz}deg`);
+    if (zIndex !== undefined) unit.style.zIndex = String(zIndex);
+  }
+
+  function setClaw({ x, rodH, spanW, open, xDur = 0.75, rodDur = 0.56, spanDur = 0.75 }) {
+    if (x !== undefined) {
+      carriage.style.setProperty("--claw-x-dur", `${reducedMotion() ? 0 : xDur}s`);
+      carriage.style.setProperty("--claw-x", `${x}px`);
     }
-  },
-  bistro: {
-    all: {
-      summary: "Advised 5+ UK SME and hospitality clients across London, Cambridge, Manchester, and Birmingham on £5,000/month ad spend, aggregator economics, and direct orders.",
-      figures: [
-        { val: "+40%", desc: "Aggregator net payouts (5+ clients)" },
-        { val: "+110%", desc: "Direct website orders" },
-        { val: "3.3x", desc: "Profit lift per direct order" }
-      ],
-      bullets: [
-        "Built a custom Google Review Generator app (2024 to 2026) prompting customers to write detailed, keyword-rich reviews, lifting local ratings and driving AI search citations.",
-        "Audited POS and delivery aggregator channels (Deliveroo, Uber Eats) across 5+ UK clients, overhauling targeting, pricing, and discounts to lift net payouts by 40% in 2 months.",
-        "Managed £5,000/month in 3km-radius Meta/TikTok ads alongside 11-week seasonal forecasting and QR conversion mechanics, increasing direct orders by 110%+ (3.3x profit lift per order).",
-        "Managed client relationships end-to-end from GTM audit through to performance reporting and budget allocation."
-      ]
-    },
-    performance: {
-      summary: "Managed £5,000/month in hyper-local 3km Meta and TikTok paid acquisition campaigns, lifting direct website orders by 110%+ and profit per order by 3.3x.",
-      figures: [
-        { val: "+110%", desc: "Direct website orders (£5K/mo spend)" },
-        { val: "3.3x", desc: "Profit lift per direct order" },
-        { val: "3km", desc: "Hyper-local Meta/TikTok radius" }
-      ],
-      bullets: [
-        "Managed £5,000/month in 3km-radius Meta and TikTok paid acquisition campaigns paired with QR conversion mechanics to lift direct orders by 110%+.",
-        "Built a custom Google Review Generator app (2024 to 2026) to lift local search rankings and drive AI search citations."
-      ]
-    },
-    accounts: {
-      summary: "Managed 5+ UK SME and hospitality client accounts end-to-end across London, Cambridge, Manchester, and Birmingham from GTM audit to reporting.",
-      figures: [
-        { val: "5+ clients", desc: "London, Cambridge, Manchester, Bham" },
-        { val: "+40%", desc: "Client aggregator payouts" },
-        { val: "E2E", desc: "Audit, strategy & reporting" }
-      ],
-      bullets: [
-        "Owned 5+ UK SME client relationships end-to-end, from GTM audit and aggregator negotiations to weekly performance reporting and budget allocation.",
-        "Audited Deliveroo and Uber Eats partner accounts, restructuring targeting and promotions to lift client net payouts by 40% in 2 months.",
-        "Delivered 11-week seasonal demand forecasts and custom Review Generator tooling (2024 to 2026) to retain and grow multi-site SME accounts."
-      ]
-    },
-    commercial: {
-      summary: "Overhauled POS and delivery aggregator pricing, discount structures, and direct-channel unit economics across 5+ UK hospitality clients.",
-      figures: [
-        { val: "+40%", desc: "Aggregator net payouts" },
-        { val: "3.3x", desc: "Profit lift per direct order" },
-        { val: "11-wk", desc: "Seasonal P&L forecasting" }
-      ],
-      bullets: [
-        "Audited POS and delivery aggregator P&L (Deliveroo, Uber Eats) for 5+ UK brands, overhauling pricing and discount structures to lift net payouts by 40% in 2 months.",
-        "Shifted order mix toward owned web channels (+110% direct orders), delivering a 3.3x profit lift per direct order.",
-        "Built 11-week seasonal forecasting models to guide client inventory, promotions, and budget allocation."
-      ]
+    if (rodH !== undefined) {
+      rod.style.setProperty("--rod-dur", `${reducedMotion() ? 0 : rodDur}s`);
+      rod.style.setProperty("--rod-h", `${Math.max(18, rodH)}px`);
     }
-  },
-  unacademy: {
-    all: {
-      summary: "Led user acquisition, educator/influencer GTM launches, and lifecycle strategy for a $3.4B peak-valuation consumer subscription app serving 60M+ registered learners.",
-      figures: [
-        { val: "+212%", desc: "Revenue growth in 4 months" },
-        { val: "25x", desc: "ROAS on Google Ads & Meta" },
-        { val: "750K+", desc: "Leads in 2 months" }
-      ],
-      bullets: [
-        "Achieved 212% revenue growth in 4 months via cross-channel app acquisition campaigns and loyalty programmes.",
-        "Generated 750,000+ leads and £96K+ revenue within 2 months through timed paid media campaigns.",
-        "Optimised Google Ads and Meta spend to deliver 25x ROAS, tracking downloads, engagement, and CPA in real time.",
-        "Collaborated with educators and category influencers on joint GTM campaigns and product launches (e.g. Kreatryx GATE, 50K views in 48 hours).",
-        "Analysed AppsFlyer attribution, SQL funnel/cohort data, and Voice of Customer insights to shape C-level acquisition strategy and cut CPC by 75%."
-      ]
-    },
-    performance: {
-      summary: "Delivered 25x ROAS across Google Ads and Meta, generating 750K+ leads and cutting CPC by 75% via continuous A/B testing and AppsFlyer attribution.",
-      figures: [
-        { val: "25x", desc: "ROAS (Google Ads & Meta)" },
-        { val: "750K+", desc: "Leads generated in 2 months" },
-        { val: "-75%", desc: "CPC reduction via A/B tests" }
-      ],
-      bullets: [
-        "Optimised paid media spend across Google Ads and Meta to deliver 25x ROAS, tracking downloads, engagement, and CPA in real time.",
-        "Generated 750,000+ leads and £96K+ revenue within 2 months through timed app user acquisition campaigns.",
-        "Improved CPC efficiency by 75% via continuous A/B testing of ad creative, audience targeting, and landing pages.",
-        "Analysed AppsFlyer attribution and SQL funnel/cohort data to reallocate budgets toward highest-converting user segments."
-      ]
-    },
-    accounts: {
-      summary: "Partnered with educators and category influencers on joint GTM campaigns and product launches across a 10,000+ educator ecosystem.",
-      figures: [
-        { val: "10,000+", desc: "Educator ecosystem" },
-        { val: "50K", desc: "Kreatryx GATE views in 48h" },
-        { val: "C-level", desc: "Acquisition strategy reporting" }
-      ],
-      bullets: [
-        "Collaborated with educators and category influencers on joint GTM campaigns and product launches (e.g. Kreatryx GATE, reaching 50K views in 48 hours).",
-        "Aligned educator-led content calendars with lifecycle campaigns to accelerate learner progression through the subscription funnel.",
-        "Produced C-level insights from Voice of Customer and SQL cohort analysis to guide category and partner priorities."
-      ]
-    },
-    commercial: {
-      summary: "Delivered 212% category revenue growth in 4 months for a $3.4B consumer subscription platform through funnel optimisation and loyalty programmes.",
-      figures: [
-        { val: "+212%", desc: "Category revenue in 4 months" },
-        { val: "£96K+", desc: "Campaign revenue in 2 months" },
-        { val: "60M+", desc: "Registered learner base" }
-      ],
-      bullets: [
-        "Achieved 212% revenue growth in 4 months by aligning paid acquisition with loyalty schemes and subscription funnel optimisation.",
-        "Generated £96K+ revenue within 2 months through commercially timed seasonal campaigns.",
-        "Used SQL cohort and VoC insights to identify high-LTV user segments and brief C-level commercial strategy."
-      ]
+    if (spanW !== undefined) {
+      gripHead.style.setProperty("--span-dur", `${reducedMotion() ? 0 : spanDur}s`);
+      gripHead.style.setProperty("--arm-span", `${(spanW * 1.075) / 2}px`);
     }
-  },
-  swiggy: {
-    all: {
-      summary: "Owned commercial growth and £1.7M+ annual paid media for Swiggy’s strategic enterprise accounts, personally managing 2,000+ merchant partners across 10 key cities.",
-      figures: [
-        { val: "£35M+", desc: "Annual partner portfolio" },
-        { val: "+25%", desc: "Revenue growth" },
-        { val: "+7%", desc: "Market share via C-level JBPs" }
-      ],
-      bullets: [
-        "Managed a £3M/month (£35M+ annual) partner revenue portfolio and £1.7M+ in annual ad spend across 10 key cities.",
-        "Drove 25% revenue growth through full-funnel campaign strategy, audience targeting, and multi-channel promotions across acquisition and retention.",
-        "Delivered 7% market share growth through Joint Business Planning (JBP) with C-level stakeholders and weekly funnel reporting.",
-        "Reallocated paid media budgets continuously based on conversion, engagement, and cost-per-acquisition signals.",
-        "Briefed product and data teams on audience behaviour insights so paid and organic strategies stayed aligned."
-      ]
-    },
-    performance: {
-      summary: "Managed £1.7M+ in annual partner paid media across 10 cities, continuously reallocating budgets on CPA, conversion, and engagement signals.",
-      figures: [
-        { val: "£1.7M+", desc: "Annual ad spend managed" },
-        { val: "10 cities", desc: "Multi-market paid execution" },
-        { val: "+25%", desc: "Full-funnel revenue growth" }
-      ],
-      bullets: [
-        "Managed £1.7M+ in annual paid media budgets with continuous performance tracking across acquisition and retention stages.",
-        "Reallocated spend weekly based on conversion, engagement, and cost-per-acquisition signals across 10 key cities.",
-        "Briefed product and data teams on audience behaviour insights to keep paid and organic acquisition aligned."
-      ]
-    },
-    accounts: {
-      summary: "Steered a £35M+ annual strategic enterprise account portfolio across 2,000+ merchant partners, leading C-level Joint Business Planning (Hall of Fame x2).",
-      figures: [
-        { val: "£35M+", desc: "Annual partner portfolio" },
-        { val: "2,000+", desc: "Merchant partners" },
-        { val: "Hall of Fame", desc: "Awarded x2 at Swiggy" }
-      ],
-      bullets: [
-        "Owned strategic enterprise account relationships across 2,000+ merchant partners and 10 key cities (£3M/month revenue book).",
-        "Delivered 7% market share growth through Joint Business Planning (JBP) with C-suite stakeholders and weekly executive reporting.",
-        "Built long-term C-suite brand partnerships, loyalty initiatives, and lifecycle programmes recognised with Hall of Fame (x2)."
-      ]
-    },
-    commercial: {
-      summary: "Drove +25% partner revenue growth and +7% market share on a £35M+ annual commercial portfolio through JBP and category promotions.",
-      figures: [
-        { val: "£35M+", desc: "Annual commercial portfolio" },
-        { val: "+25%", desc: "Partner revenue growth" },
-        { val: "+7%", desc: "Market share gain" }
-      ],
-      bullets: [
-        "Owned commercial P&L growth for a £3M/month (£35M+ annual) strategic partner portfolio across 10 key cities.",
-        "Drove 25% revenue growth and 7% market share gain via C-level JBPs, multi-channel promotions, and retention initiatives.",
-        "Optimised commercial budget allocation across paid media and loyalty incentives to maximise partner ROI."
-      ]
+    if (open !== undefined) {
+      gripHead.classList.toggle("open", open);
     }
   }
-};
 
-const filterButtons = document.querySelectorAll(".filter-btn");
-const experienceList = document.getElementById("experience-list");
-const experienceEntries = Array.from(document.querySelectorAll("#experience-list .case-entry"));
-
-function getRank(entry, filter) {
-  const key = `rank${filter.charAt(0).toUpperCase()}${filter.slice(1)}`;
-  const raw = entry.dataset[key];
-  return raw ? parseInt(raw, 10) : 999;
-}
-
-function applyRoleLens(entry, filter) {
-  const roleId = entry.dataset.roleId;
-  const lens = ROLE_LENSES[roleId]?.[filter] || ROLE_LENSES[roleId]?.all;
-  if (!lens) return;
-
-  const summaryEl = entry.querySelector('[data-lens-part="summary"]');
-  const figuresEl = entry.querySelector('[data-lens-part="figures"]');
-  const bulletsEl = entry.querySelector('[data-lens-part="bullets"]');
-
-  if (summaryEl) summaryEl.textContent = lens.summary;
-  if (figuresEl) {
-    figuresEl.innerHTML = lens.figures
-      .map((f) => `<div class="figure"><span class="figure-val">${f.val}</span><span class="figure-desc">${f.desc}</span></div>`)
-      .join("");
+  // Rod height needed so grip head sits cleanly on container top edge
+  function rodHeightForTop(boxTopY) {
+    return Math.max(16, boxTopY - 94);
   }
-  if (bulletsEl) {
-    bulletsEl.innerHTML = lens.bullets.map((b) => `<li>${b}</li>`).join("");
-  }
-}
 
-filterButtons.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const filter = btn.dataset.filter;
-    filterButtons.forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-
-    const sorted = [...experienceEntries].sort((a, b) => getRank(a, filter) - getRank(b, filter));
-    sorted.forEach((entry) => {
-      const tags = entry.dataset.tags.split(" ");
-      const visible = filter === "all" || tags.includes(filter);
-      entry.hidden = !visible;
-      if (visible) {
-        applyRoleLens(entry, filter);
+  function layoutAll(instant = false) {
+    const m = getMetrics();
+    units.forEach((unit, idx) => {
+      if (idx === heldIndex) {
+        unit.classList.remove("in-pile");
+        applyBoxVars(unit, {
+          w: m.liftedW,
+          h: m.liftedH,
+          d: m.liftedD,
+          x: m.liftedX,
+          y: m.liftedY,
+          rx: -7,
+          ry: -11,
+          rz: 0,
+          dur: instant ? 0 : 0.35,
+          zIndex: 250
+        });
+        setClaw({
+          x: m.liftedX,
+          rodH: rodHeightForTop(m.liftedY - m.liftedH / 2),
+          spanW: m.liftedW,
+          open: false,
+          xDur: instant ? 0 : 0.35,
+          rodDur: instant ? 0 : 0.35,
+          spanDur: instant ? 0 : 0.35
+        });
+      } else {
+        const p = pilePos(idx, m);
+        unit.classList.add("in-pile");
+        applyBoxVars(unit, {
+          w: m.baseW,
+          h: m.baseH,
+          d: m.baseD,
+          ...p,
+          dur: instant ? 0 : 0.35
+        });
       }
-      experienceList.appendChild(entry);
     });
-  });
-});
 
-// One-Click Copy Email
-function attachCopyEmail(buttonId) {
-  const btn = document.getElementById(buttonId);
-  if (!btn) return;
-  const originalText = btn.textContent.trim();
-
-  btn.addEventListener("click", async () => {
-    const email = btn.dataset.email;
-    try {
-      await navigator.clipboard.writeText(email);
-      btn.textContent = "Copied";
-      setTimeout(() => {
-        btn.textContent = originalText;
-      }, 2000);
-    } catch {
-      window.location.href = `mailto:${email}`;
-    }
-  });
-}
-
-attachCopyEmail("copy-email-btn");
-attachCopyEmail("copy-email-footer");
-
-// Scroll-spy for left spine navigation
-const navLinks = document.querySelectorAll(".spine-link");
-const sections = Array.from(navLinks)
-  .map((link) => document.querySelector(link.getAttribute("href")))
-  .filter(Boolean);
-
-if ("IntersectionObserver" in window && sections.length > 0) {
-  const observer = new IntersectionObserver(
-    (entries) => {
-      entries.forEach((entry) => {
-        if (entry.isIntersecting) {
-          const id = entry.target.getAttribute("id");
-          navLinks.forEach((link) => {
-            link.classList.toggle("active", link.getAttribute("href") === `#${id}`);
-          });
-        }
+    if (heldIndex === null) {
+      setClaw({
+        x: m.rect.width * 0.5,
+        rodH: 40,
+        spanW: m.baseW,
+        open: true,
+        xDur: 0,
+        rodDur: 0,
+        spanDur: 0
       });
-    },
-    { rootMargin: "-20% 0px -65% 0px" }
-  );
-
-  sections.forEach((section) => observer.observe(section));
-}
-
-// Workflow Image Lightbox Popup
-const openLightboxBtn = document.getElementById("open-workflow-lightbox");
-const lightbox = document.getElementById("image-lightbox");
-const lightboxClose = document.getElementById("lightbox-close");
-const lightboxStage = document.getElementById("lightbox-stage");
-let lastLightboxFocus = null;
-
-function openLightbox() {
-  if (!lightbox || !lightboxStage) return;
-  const svg = openLightboxBtn?.querySelector("svg");
-  if (svg) {
-    lightboxStage.innerHTML = "";
-    const clone = svg.cloneNode(true);
-    clone.removeAttribute("class");
-    lightboxStage.appendChild(clone);
+    }
   }
-  lastLightboxFocus = document.activeElement;
-  lightbox.hidden = false;
-  lightbox.setAttribute("aria-hidden", "false");
-  lightboxClose?.focus();
-}
 
-function closeLightbox() {
-  if (!lightbox) return;
-  lightbox.hidden = true;
-  lightbox.setAttribute("aria-hidden", "true");
-  lastLightboxFocus?.focus();
-}
+  async function runPick(targetIndex) {
+    if (targetIndex < 0 || targetIndex >= units.length) return;
+    if (targetIndex === heldIndex && !busy) return;
+    if (busy) {
+      queuedIndex = targetIndex;
+      return;
+    }
 
-openLightboxBtn?.addEventListener("click", openLightbox);
-lightboxClose?.addEventListener("click", closeLightbox);
-lightbox?.addEventListener("click", (e) => {
-  if (e.target === lightbox) closeLightbox();
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && lightbox && !lightbox.hidden) closeLightbox();
-});
+    busy = true;
+    const m = getMetrics();
+
+    // Step 1: If already holding a container, close doors, lower back to pile, release
+    if (heldIndex !== null) {
+      const prevUnit = units[heldIndex];
+      const prevInner = prevUnit.querySelector(".inner-content");
+      if (prevInner) prevInner.inert = true;
+
+      prevUnit.classList.add("is-closing");
+      prevUnit.classList.remove("is-open");
+      await wait(450);
+      prevUnit.classList.remove("is-closing");
+
+      const prevPile = pilePos(heldIndex, m);
+      applyBoxVars(prevUnit, {
+        w: m.baseW,
+        h: m.baseH,
+        d: m.baseD,
+        ...prevPile,
+        dur: 0.85,
+        zIndex: 240
+      });
+      setClaw({
+        x: prevPile.x,
+        rodH: rodHeightForTop(prevPile.y - m.baseH / 2),
+        spanW: m.baseW,
+        xDur: 0.85,
+        rodDur: 0.85,
+        spanDur: 0.85
+      });
+      await wait(850);
+
+      prevUnit.style.zIndex = String(prevPile.zIndex);
+      prevUnit.classList.add("in-pile");
+      setClaw({ open: true });
+      await wait(200);
+      heldIndex = null;
+    }
+
+    // Step 2: Travel along rail to above chosen container (0.75s), fingers open
+    const targetUnit = units[targetIndex];
+    const targetPile = pilePos(targetIndex, m);
+    setClaw({
+      x: targetPile.x,
+      rodH: 38,
+      spanW: m.baseW,
+      open: true,
+      xDur: 0.75,
+      rodDur: 0.45,
+      spanDur: 0.45
+    });
+    await wait(750);
+
+    // Step 3: Drop down onto container (0.56s)
+    setClaw({
+      rodH: rodHeightForTop(targetPile.y - m.baseH / 2),
+      rodDur: 0.56
+    });
+    await wait(560);
+
+    // Step 4: Fingers close and grip (0.24s)
+    setClaw({ open: false });
+    await wait(240);
+
+    // Step 5: Lift to top centre (0.95s), straighten tilt, grow real @property dimensions
+    heldIndex = targetIndex;
+    targetUnit.classList.remove("in-pile");
+    applyBoxVars(targetUnit, {
+      w: m.liftedW,
+      h: m.liftedH,
+      d: m.liftedD,
+      x: m.liftedX,
+      y: m.liftedY,
+      rx: -7,
+      ry: -11,
+      rz: 0,
+      dur: 0.95,
+      zIndex: 250
+    });
+    setClaw({
+      x: m.liftedX,
+      rodH: rodHeightForTop(m.liftedY - m.liftedH / 2),
+      spanW: m.liftedW,
+      xDur: 0.95,
+      rodDur: 0.95,
+      spanDur: 0.95
+    });
+    await wait(950);
+
+    // Step 6: Swing doors open (-122deg / +122deg, 0.75s), fade in content
+    const inner = targetUnit.querySelector(".inner-content");
+    if (inner) inner.inert = false;
+    targetUnit.classList.add("is-open");
+    await wait(750);
+
+    // Step 7: Move keyboard focus to content heading
+    const heading = targetUnit.querySelector(".in-heading");
+    if (heading) heading.focus({ preventScroll: true });
+
+    busy = false;
+    if (queuedIndex !== null && queuedIndex !== heldIndex) {
+      const next = queuedIndex;
+      queuedIndex = null;
+      runPick(next);
+    } else {
+      queuedIndex = null;
+    }
+  }
+
+  // Delegated [data-pick] listener covers container fronts, nav links, and WHAT / I DO hub buttons
+  document.addEventListener("click", (e) => {
+    const trigger = e.target.closest("[data-pick]");
+    if (!trigger) return;
+    const idx = parseInt(trigger.dataset.pick, 10);
+    if (!Number.isNaN(idx)) runPick(idx);
+  });
+
+  // Working Copy Email button inside SAY / HELLO container
+  const copyBtn = document.getElementById("copy-email-btn");
+  if (copyBtn) {
+    let copyTimer = null;
+    copyBtn.addEventListener("click", async () => {
+      const email = copyBtn.dataset.copy || "roshankishore91@gmail.com";
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(email);
+          copied = true;
+        }
+      } catch (_) {
+        copied = false;
+      }
+      if (!copied) {
+        const ta = document.createElement("textarea");
+        ta.value = email;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+        } catch (_) {
+          // Ignore clipboard errors in restricted environments
+        }
+        document.body.removeChild(ta);
+      }
+      copyBtn.textContent = "Copied ✓";
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => {
+        copyBtn.textContent = "Copy Email";
+      }, 2000);
+    });
+  }
+
+  // Escape brings back container 0 (GROWTH / DEPOT)
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") runPick(0);
+  });
+
+  // Recalculate all sizes & positions on resize
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => layoutAll(true), 60);
+  });
+
+  // Initial layout + auto-pick container 0 after 0.5s
+  layoutAll(true);
+  setTimeout(() => runPick(0), reducedMotion() ? 20 : 500);
+})();
